@@ -702,9 +702,31 @@ jobs:
         # 失败时单线程带 V=s 接着编一次：偶发的并行竞争会就此编过，
         # 真错误会停在第一个出错的包上，并打出完整日志
         make -j$(nproc) || make -j1 V=s
+
+        # Export patched ttyd for the Nokia XG-040G-MD before Organize Files moves the APKs.
+        if [ "$DEVICE" = "xg-040g-md" ]; then
+          mkdir -p "$GITHUB_WORKSPACE/ttyd-artifact"
+          mapfile -d '' -t TTYD_APKS < <(find bin/packages -type f -name 'ttyd-1.7.7-r2.apk' -print0)
+          if [ "${#TTYD_APKS[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one ttyd-1.7.7-r2.apk, found ${#TTYD_APKS[@]}. Check the patch and package selection."
+            exit 1
+          fi
+          cp "${TTYD_APKS[0]}" "$GITHUB_WORKSPACE/ttyd-artifact/"
+          ls -l "$GITHUB_WORKSPACE/ttyd-artifact/"
+        fi
+
         echo "status=success" >> $GITHUB_OUTPUT
         echo "DATE=$(date +"%Y-%m-%d %H:%M:%S")" >> $GITHUB_ENV
         echo "FILE_DATE=$(date +"%Y.%m.%d")" >> $GITHUB_ENV
+
+    - name: Upload patched ttyd APK
+      if: steps.compile.outputs.status == 'success' && matrix.device == 'xg-040g-md'
+      uses: actions/upload-artifact@v7
+      with:
+        name: ttyd-patched-AN7581
+        path: ${{ github.workspace }}/ttyd-artifact/ttyd-1.7.7-r2.apk
+        if-no-files-found: error
+        retention-days: 30
 
     - name: DTB Baseline Check(设备树基准比对)
       # 只对整理后的 master-airoha 线跑；老分支不受影响。
