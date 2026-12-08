@@ -408,6 +408,8 @@ jobs:
         ./scripts/feeds update -a
         ./scripts/feeds install -a
 
+        bash "$GITHUB_WORKSPACE/scripts/patch-ttyd.sh"
+
     - name: Inject Author Info(写入作者信息)
       run: |
         # 在默认 SSH banner 和 /usr/lib/os-release（procd 把 OPENWRT_RELEASE 报成
