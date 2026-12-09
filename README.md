@@ -87,5 +87,5 @@ Nokia XG-040G-MD、Nokia XG-040G-MF、Nokia XG-140G-MD、Nokia XG-140G-MF、Noki
 - 编译脚本最初基于 [dalutou/OpenWrt-for-XG-040G-MD](https://github.com/dalutou/OpenWrt-for-XG-040G-MD)，25.12 线来自 [fzs209](https://github.com/fzs209) 的实测快照，之后持续改写，与两者已相差很大。
 - 前身是 [ImmortalWrt-XG-040G-MD](https://github.com/Loong1996/ImmortalWrt-XG-040G-MD)：完整提交历史、25.12 线与 tcboot 变体都留在那边，不再更新。本仓库从一个提交起步，许可证仍是 MIT，保留原作者的版权声明。
 - 固件源码 [Loong1996/immortalwrt](https://github.com/Loong1996/immortalwrt) fork 自官方 [immortalwrt/immortalwrt](https://github.com/immortalwrt/immortalwrt)，机型支持叠在上游 master 之上。
-- 闪存：内核由上游 6.18 支持 SkyHigh S35ML02G300 与复旦微 FM25G01B / FM25G02B；官方 UBI U-Boot（2026.07）只带 SkyHigh，复旦颗粒的 `120`、`121` 两个补丁在源码树里。
+- 闪存：内核由上游 6.18 支持 SkyHigh S35ML02G300 与复旦微 FM25G01B / FM25G02B；U-Boot 的复旦微支持来自上游 `uboot-airoha` 的 `112-mtd-spinand-fmsh-add-support-for-FM25G0xB`（本分支原先自带的 `120`、`121` 与它重复，已在 rebase 到当前上游 master 时删除）。
 - NPU 固件加载报错（`Direct firmware load for airoha/en7581_npu_rv32.bin failed with error -2`）按 [这篇分析](https://github.com/xiangtailiang/OpenWrt-for-XG-040G-MD/blob/main/docs/npu-firmware-load.md) 修复。

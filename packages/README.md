@@ -41,3 +41,20 @@ acl.d:  getVlanOffload  getPPPoEOffload  setVlanOffload  setPPPoEOffload
 包内 `README.md` 是 1.0.1 时代的，`RPC Methods` 一节没有列 VLAN/PPPoE 那几个方法；
 原文里的 `screenshots/` 三张截图（约 3 MB）只是 README 插图、不会装进固件，已删除，
 对应的引用也一并去掉。其余内容保持原样。
+
+
+## sqm-scripts-airoha
+
+给 SQM 增加 `piece_of_cake_xps.qos`：在 `piece_of_cake` 基础上，对 PPPoE 所在的物理口、
+PPPoE 设备与 IFB 关闭 `rx-gro-list`（GRO fraglist），并把 IFB 的各发送队列按 CPU 分摊（XPS）。
+解决 AN7581 双 PPPoE 下 SQM 性能差的问题。物理口通过 netifd 自动查出，查不到时回退到
+`pppoe-wan→lan4`、`pppoe-wan2→lan3`。
+
+装好后在 LuCI「网络 → SQM QoS → 队列规则 → 队列设置脚本」里选 `piece_of_cake_xps.qos`。
+调优是尽力而为：失败只记 warning，不会让整形器起不来。
+
+## 软件包页上传 APK 的信任开关
+
+`scripts/patch-package-manager.py` 在 feeds 装好后改 `luci-app-package-manager`：上传确认框里多一个
+默认不勾选的「我信任此软件包（--allow-untrusted）」，后端 `package-manager-call` 只对
+`apk add /tmp/upload.apk` 认这个参数，其余场景一律忽略。CI 与 `build.sh` 都会调用，可重复执行。
