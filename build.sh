@@ -358,6 +358,11 @@ else
     info "跳过 feeds 更新（--no-update）"
 fi
 
+# 软件包页上传本地 APK：加「我信任此软件包」复选框，后端只对 `apk add /tmp/upload.apk`
+# 认 --allow-untrusted。幂等，与 CI 的 Install Feeds 一步保持一致。
+info "应用 package-manager 上传信任补丁"
+python3 "$REPO_ROOT/scripts/patch-package-manager.py"
+
 # 在默认 SSH banner 和 /usr/lib/os-release（procd 把 OPENWRT_RELEASE 报成
 # ubus system.board 的 description，LuCI 概览「固件版本」读的是它）末尾追加
 # 作者信息。不能用 make FILES=：全量编译读的是源码树里的 files/，FILES 是
