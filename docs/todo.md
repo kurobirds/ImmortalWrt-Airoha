@@ -141,6 +141,7 @@ W29N02KVSIAF 的 BL2（ATF 补丁 100）、U-Boot（补丁 123）、Linux（补�
 
 来源：pbs05/ponwrt 的 issue 与 PR、恩山论坛、netdev 邮件列表、Ljzd-PRO/xg040g-openwrt-switch。
 
+- [ ] **（已加默认值，待真机对比）** `sqm-scripts-airoha` 现在首次开机会把 `flow_offloading_hw` 关掉（`95-sqm-airoha-hw-offload`，只改还是 `1` 的）。真机要对比：关/开硬件分载下，XG-040G-MD 与 HG5382A 的 LAN1~LAN4 → WAN 吞吐、满速时的 CPU 占用；确认 LAN2/LAN3 限速是否随之消失。得失不划算就把这个脚本从包里去掉
 - [ ] **LAN2/LAN3 对外限速**：开硬件分载后 HG5382A 的 LAN2/LAN3 只有 300 Mbit/s 左右，LAN1/LAN4 正常（[ponwrt#137](https://github.com/pbs05/ponwrt/issues/137)）；恩山 thread-8492416 里 XG-040G-MD、ZN504XG-D、HG5585F 都有同样现象，LAN2/LAN3 内网互访满速、只是对 PON 侧只有 230~250 Mbit/s。**本项目受影响的可能性高**：firewall4 补丁 `001-firewall4-add-support-for-fullcone-nat` 把 `flow_offloading`、`flow_offloading_hw` 默认都设成 1。真机验证：iperf3 分别从 LAN2、LAN4 打到 WAN 侧，再关 `flow_offloading_hw` 重测；LuCI「Airoha SoC Status」页的 CDM `rx_hwf_drop` 是否随之增长，可用来判断是不是 PPE 拥塞丢包
 - [ ] 16K SRAM 拥塞门限没有初始化（[ponwrt#63](https://github.com/pbs05/ponwrt/issues/63)）：硬件分载下 2.5G 口往千兆口的突发会提前丢包，作者按 SDK 的 LAN/WAN 两套常数给了初始化方案（实测 15 秒内 19840/669696 个包丢失，补完后九组 UDP 共 26487697 个包不丢）。可能与上一条有关，但没有证据，别当结论。先观察上游 `airoha_eth` 是否合入
 - [ ] 上游 net-next 里还有两个没进 OpenWrt 的新特性：XDP 支持（2026-09-20 的补丁，合入后 dae / AF_XDP 可受益）；LRO 已在上游 `194`。合入后再评估

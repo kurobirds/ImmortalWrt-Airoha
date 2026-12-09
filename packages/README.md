@@ -57,6 +57,15 @@ PPPoE 设备与 IFB 关闭 `rx-gro-list`（GRO fraglist），并把 IFB 的各�
 
 ImmortalWrt 的 firewall4 默认同时打开 `flow_offloading` 和 `flow_offloading_hw`。被 PPE 接管的流**完全不经过 CPU**，也就不经过任何 qdisc，SQM 对它们不起作用。想让 SQM 管住全部流量，就在「网络 → 防火墙 → 路由/NAT 分载」里关掉**硬件**流量分载（软件分载没关系：SQM 的入口钩子先于 flowtable 钩子执行）。脚本启动时若发现硬件分载开着，会在系统日志里记一条 warning。
 
+**本包默认把硬件分载关掉**：首次开机时 `/etc/uci-defaults/95-sqm-airoha-hw-offload` 把 `firewall.@defaults[0].flow_offloading_hw` 从出厂值 `1` 改成 `0`（只改还是 `1` 的，用户已经设过别的值不会被覆盖；软件分载不动）。代价是 PPE 不再替 CPU 转发，千兆以上跑满时 CPU 占用会更高；想要回硬件分载：
+
+```
+uci set firewall.@defaults[0].flow_offloading_hw=1
+uci commit firewall && /etc/init.d/firewall reload
+```
+
+这一默认值**还没有在真机上对比过吞吐**，改动依据是社区报告与下面的原理分析。实测后如果得失不划算，把 `95-sqm-airoha-hw-offload` 从 `Makefile` 里去掉即可。
+
 另外两条社区实测，供排障参考：
 
 - `tc … htb offload` 在 `eth0` 上会被接受，但下行并不生效（[pbs05/ponwrt#142](https://github.com/pbs05/ponwrt/issues/142)），SQM 继续用软件整形。

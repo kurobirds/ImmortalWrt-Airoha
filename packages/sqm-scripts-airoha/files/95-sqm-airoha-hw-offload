@@ -1,0 +1,23 @@
+#!/bin/sh
+# First-boot default for the Airoha AN7581/AN7583 builds: turn hardware flow
+# offloading off.
+#
+# ImmortalWrt's firewall4 ships with flow_offloading and flow_offloading_hw
+# both set to 1. Flows bound in the PPE never reach the CPU, so SQM (and any
+# other qdisc) does not shape them, and several users report LAN2/LAN3 limited
+# to ~250-300 Mbit/s towards the WAN while hardware offload is on
+# (pbs05/ponwrt#137). Software flow offloading is left alone: SQM's ingress
+# hook runs before the flowtable hook, so the two work together.
+#
+# uci-defaults scripts run once and are then deleted. This only touches a
+# config that still has the stock value, so a choice the user already made is
+# never overwritten. To get hardware offloading back:
+#   uci set firewall.@defaults[0].flow_offloading_hw=1
+#   uci commit firewall && /etc/init.d/firewall reload
+
+[ "$(uci -q get firewall.@defaults[0].flow_offloading_hw)" = "1" ] || exit 0
+
+uci -q set firewall.@defaults[0].flow_offloading_hw='0'
+uci -q commit firewall
+
+exit 0

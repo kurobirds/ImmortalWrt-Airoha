@@ -21,6 +21,9 @@ define Package/sqm-scripts-airoha/description
   AN7581 fixes (GRO fraglist off on the PPPoE path, one IFB TX queue per CPU
   through XPS). Select it in LuCI under Network -> SQM QoS -> Queue Discipline
   -> Queue setup script.
+
+  Also turns hardware flow offloading off once at first boot, because flows
+  bound in the PPE bypass every qdisc and are therefore not shaped by SQM.
 endef
 
 define Build/Prepare
@@ -36,6 +39,8 @@ define Package/sqm-scripts-airoha/install
 	$(INSTALL_DIR) $(1)/usr/lib/sqm
 	$(INSTALL_BIN) ./files/piece_of_cake_xps.qos $(1)/usr/lib/sqm/
 	$(INSTALL_DATA) ./files/piece_of_cake_xps.qos.help $(1)/usr/lib/sqm/
+	$(INSTALL_DIR) $(1)/etc/uci-defaults
+	$(INSTALL_BIN) ./files/95-sqm-airoha-hw-offload $(1)/etc/uci-defaults/
 endef
 
 $(eval $(call BuildPackage,sqm-scripts-airoha))
