@@ -135,4 +135,17 @@ W29N02KVSIAF 的 BL2（ATF 补丁 100）、U-Boot（补丁 123）、Linux（补�
 - [ ] 真机通过后再更新 `upstream.lock`（`UPSTREAM_COMMIT`/`UPSTREAM_DATE`，必要时 `UBOOT_AIROHA_VERSION`）
 - [ ] 真机：HG5382A 的 `gsw_phy2~4` 我们写了 `interrupts`（依赖补丁 `131`），pbs05 没写——确认拔插网线时链路状态能及时更新
 - [ ] `airoha_en7581_npu` 固件：上游多了 `airoha-en7581-mt7996-npu-firmware`，只有带 MT7996 无线卡的板子才需要，ONT 暂不用
-- [ ] 可选：桥接模式 / IPTV / VLAN 的硬件转发需要 rchen14b 的 `nft_flow_offload` 桥接补丁与 PPE L2B 修正，本分支没有；路由 NAT 不受影响
+- [ ] 桥接模式 / IPTV / VLAN 的硬件转发需要 rchen14b 的 `nft_flow_offload` 桥接补丁与 PPE L2B 修正，本分支没有；路由 NAT 不受影响。**先别带**：社区实测这条路不稳，见下面第八节
+
+## 八、社区新发现（2026-12-09 复查，均待真机验证）
+
+来源：pbs05/ponwrt 的 issue 与 PR、恩山论坛、netdev 邮件列表、Ljzd-PRO/xg040g-openwrt-switch。
+
+- [ ] **LAN2/LAN3 对外限速**：开硬件分载后 HG5382A 的 LAN2/LAN3 只有 300 Mbit/s 左右，LAN1/LAN4 正常（[ponwrt#137](https://github.com/pbs05/ponwrt/issues/137)）；恩山 thread-8492416 里 XG-040G-MD、ZN504XG-D、HG5585F 都有同样现象，LAN2/LAN3 内网互访满速、只是对 PON 侧只有 230~250 Mbit/s。**本项目受影响的可能性高**：firewall4 补丁 `001-firewall4-add-support-for-fullcone-nat` 把 `flow_offloading`、`flow_offloading_hw` 默认都设成 1。真机验证：iperf3 分别从 LAN2、LAN4 打到 WAN 侧，再关 `flow_offloading_hw` 重测；LuCI「Airoha SoC Status」页的 CDM `rx_hwf_drop` 是否随之增长，可用来判断是不是 PPE 拥塞丢包
+- [ ] 16K SRAM 拥塞门限没有初始化（[ponwrt#63](https://github.com/pbs05/ponwrt/issues/63)）：硬件分载下 2.5G 口往千兆口的突发会提前丢包，作者按 SDK 的 LAN/WAN 两套常数给了初始化方案（实测 15 秒内 19840/669696 个包丢失，补完后九组 UDP 共 26487697 个包不丢）。可能与上一条有关，但没有证据，别当结论。先观察上游 `airoha_eth` 是否合入
+- [ ] 上游 net-next 里还有两个没进 OpenWrt 的新特性：XDP 支持（2026-09-20 的补丁，合入后 dae / AF_XDP 可受益）；LRO 已在上游 `194`。合入后再评估
+- [ ] 桥接硬件转发**不可靠，先别带 `999-*` 桥接补丁**：ponwrt 的桥接是软桥，XG-040G-MD 桥接只有 1300 Mbit/s 左右、原厂是 2400（恩山 thread-8494923，[ponwrt#143](https://github.com/pbs05/ponwrt/issues/143)）；Ljzd-PRO/xg040g-openwrt-switch 实测 PPE 二层转发规则能显示 `in_hw`，但 DSA 到 `eth1` 会稳定丢包，所以公共固件直接锁死 NPU 关闭。等有人在 MD 上验证通过再说
+- [ ] `tc htb offload` 在 `eth0` 上被接受却不限速（[ponwrt#142](https://github.com/pbs05/ponwrt/issues/142)）：SQM 用软件整形即可，不要用 offload
+- [ ] 没有 AES 指令：恩山 thread-8463300、猫点饭实测 ZN504XG-D 的 TLS `aes-128-gcm` 跑 100 Mbit/s 时 CPU 已到 74%，所以代理协议选 chacha20-poly1305，EIP93 对代理流量反而更慢，保持关闭
+- [ ] [ponwrt#140](https://github.com/pbs05/ponwrt/pull/140)（WED TX / 98K NPU RX、站点间 PPE 直转、QDMA0 硬件 WRED）只对带 MT7915/MT7916 无线的板子有用，光猫类机型不适用
+- [x] `kmod-leds-gpio`：ponwrt#141 报的缺包问题，本项目 5 个配置和 fork 的 `DEVICE_PACKAGES` 都已包含，不受影响
