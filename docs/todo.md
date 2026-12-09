@@ -112,11 +112,15 @@ W29N02KVSIAF 的 BL2（ATF 补丁 100）、U-Boot（补丁 123）、Linux（补�
 - 「开机写保护、UBI 看出是自己的才放开写」的做法改动面太大，已归档在 immortalwrt 本地分支 `archive/flash-readonly`（`c33026d412`，未推送），主线改用 `dffdead4ad`、`dffdead4ad`
 
 
-## 七、把 `master-airoha` 跟到当前上游（2026-12-09，本地分支已备好、未推送）
+## 七、把 `master-airoha` 跟到当前上游（2026-12-09，分支已推到自建 Gitea，GitHub 上的 fork 没动）
 
 `upstream.lock` 的基线是 2026-09-04 的 `a6215104b8`，但源码树真正的合并基点是 `b80b090e8e`（2026-09-23）；到 2026-12-08，immortalwrt `master` 比它多 2411 个提交。我们自己的提交只有 11 个（U-Boot、MD/MF/TF/ZN504/HG5382A 机型、cpufreq 散热、`nf_conntrack_max`）。
 
-本地分支 `rebase-upstream-20261209`（在 `openwrt-master-airoha` 克隆里，推送地址已禁用）已把这 11 个提交 rebase 到上游 master 之上，另加一个提交删除 `120`/`121`。冲突只有三处，都是设备清单合并：
+分支 `rebase-upstream-20261209`（`git.sangtm.dev/kurobirds/immortalwrt`）已把这 11 个提交 rebase 到上游 master（2026-12-08，`aea2f22457`）之上，另加两个提交：删除 `120`/`121`，以及从 `main-airoha-1.2.0` 摘过来的「网页 U-Boot 版本号改为 1.2.0」（不摘的话版本会退回 1.1.0）。
+
+注意 Gitea 上还有一条更新的线 `main-airoha-1.2.0`（基点 `2f97ee0c9f`，2026-10-17，比上面的上游旧 1387 个提交）。两条线的改动逐文件比对：1.2.0 改了 96 个文件、本分支改了 94 个，**只差 `120`/`121`**，其余要么内容相同（82 个），要么只差上游在 10~12 月间自己改过的部分（12 个，合并时无冲突）。合并时以 `main-airoha-1.2.0` 为准，别再基于 `master-airoha`（停在 1.1.0）。
+
+冲突只有三处，都是设备清单合并：
 
 - `arm-trusted-firmware-airoha/Makefile` 的 `BUILD_DEVICES`：上游把 EVB 名字换了，保留上游清单，再追加 `nokia_xg-040g-tf-ubi`、`znxt_zn504xg-d-ubi`、`fiberhome_hg5382a-ubi`
 - `uboot-envtools/files/airoha_an7581`：上游清单 + `nokia,xg-040g-tf-ubi`
@@ -126,7 +130,8 @@ W29N02KVSIAF 的 BL2（ATF 补丁 100）、U-Boot（补丁 123）、Linux（补�
 
 - [ ] 上游 `112-mtd-spinand-fmsh-add-support-for-FM25G0xB` 与本分支的 `120`/`121` 是同一批 Linux 提交。对 U-Boot v2026.07 的 `fmsh.c` 实测：先打 112 再打 120，120 有 1/3 个 hunk 失败，121 被判为已应用。所以已删 `120`/`121`，复旦微支持改由上游提供
 - [ ] 上游已含内核补丁 `185`~`192`（`188` 修共享 QDMA TX 环的 BQL 下溢，对 SQM 有影响）、`193-xx`、`194`（LRO offload，取代本分支的 `916-02` HW GRO）；`920-12` 并入 `193-03`，`920-16` 与 `160` 删除。真机重点看 `rx-gro-list` 在新 LRO 下的行为
-- [ ] 内核补丁栈整体能否打上还没验证（`902`~`904` 与其它 airoha 补丁没有重叠，风险低）。验证办法：把该分支推到 fork 后，用 workflow 的 `repo_branch` 指向它、`release` 选 `artifact` 跑一次
+- [x] U-Boot 补丁栈已验证：对 `u-boot-2026.07`（sha256 与 `PKG_HASH` 一致）先拷 `src/`、再按顺序打 `patches/` 全部 56 个，全部干净落位，没有 fuzz、没有 `.rej`
+- [ ] 内核补丁栈整体能否打上还没验证（`902`~`904` 与其它 airoha 补丁没有重叠，风险低）。验证办法：Run workflow，`repo_url` 填 `https://git.sangtm.dev/kurobirds/immortalwrt.git`、`repo_branch` 填 `rebase-upstream-20261209`、`release` 选 `artifact`（非默认仓库编出来的固件一律只传 Artifact，不会发 Release 或更新选包索引）
 - [ ] 真机通过后再更新 `upstream.lock`（`UPSTREAM_COMMIT`/`UPSTREAM_DATE`，必要时 `UBOOT_AIROHA_VERSION`）
 - [ ] 真机：HG5382A 的 `gsw_phy2~4` 我们写了 `interrupts`（依赖补丁 `131`），pbs05 没写——确认拔插网线时链路状态能及时更新
 - [ ] `airoha_en7581_npu` 固件：上游多了 `airoha-en7581-mt7996-npu-firmware`，只有带 MT7996 无线卡的板子才需要，ONT 暂不用
