@@ -110,3 +110,24 @@ W29N02KVSIAF 的 BL2（ATF 补丁 100）、U-Boot（补丁 123）、Linux（补�
 
 - 原厂系统里一键安装的工具：选机型 → 按步骤经原厂后台开 telnet、su → 传入并起服务 → 页面列出要备份的分区 → 写 BL2 + U-Boot。可参考 pbs05/an758x-stock2ubi（GPL-2.0；加载内核模块把 MTD 设为可写，经原厂驱动的 ECC 写 BL2 与只含 fip 的最小 UBI）。先做 SPI NAND 机型；HG5382A 要先确认原厂内核的 ECC（原厂引导是 ECC8），是 8 就得软件算 ECC4、按原始页写。工具稳定后再把恢复页的原厂格式识别精简成板级固定参数
 - 「开机写保护、UBI 看出是自己的才放开写」的做法改动面太大，已归档在 immortalwrt 本地分支 `archive/flash-readonly`（`c33026d412`，未推送），主线改用 `dffdead4ad`、`dffdead4ad`
+
+
+## 七、把 `master-airoha` 跟到当前上游（2026-12-09，本地分支已备好、未推送）
+
+`upstream.lock` 的基线是 2026-09-04 的 `a6215104b8`，但源码树真正的合并基点是 `b80b090e8e`（2026-09-23）；到 2026-12-08，immortalwrt `master` 比它多 2411 个提交。我们自己的提交只有 11 个（U-Boot、MD/MF/TF/ZN504/HG5382A 机型、cpufreq 散热、`nf_conntrack_max`）。
+
+本地分支 `rebase-upstream-20261209`（在 `openwrt-master-airoha` 克隆里，推送地址已禁用）已把这 11 个提交 rebase 到上游 master 之上，另加一个提交删除 `120`/`121`。冲突只有三处，都是设备清单合并：
+
+- `arm-trusted-firmware-airoha/Makefile` 的 `BUILD_DEVICES`：上游把 EVB 名字换了，保留上游清单，再追加 `nokia_xg-040g-tf-ubi`、`znxt_zn504xg-d-ubi`、`fiberhome_hg5382a-ubi`
+- `uboot-envtools/files/airoha_an7581`：上游清单 + `nokia,xg-040g-tf-ubi`
+- `airoha/an7581/base-files/lib/upgrade/platform.sh`：上游已处理 `nokia,xg-040g-md)`，只追加 `fiberhome,hg5382a`
+
+要点：
+
+- [ ] 上游 `112-mtd-spinand-fmsh-add-support-for-FM25G0xB` 与本分支的 `120`/`121` 是同一批 Linux 提交。对 U-Boot v2026.07 的 `fmsh.c` 实测：先打 112 再打 120，120 有 1/3 个 hunk 失败，121 被判为已应用。所以已删 `120`/`121`，复旦微支持改由上游提供
+- [ ] 上游已含内核补丁 `185`~`192`（`188` 修共享 QDMA TX 环的 BQL 下溢，对 SQM 有影响）、`193-xx`、`194`（LRO offload，取代本分支的 `916-02` HW GRO）；`920-12` 并入 `193-03`，`920-16` 与 `160` 删除。真机重点看 `rx-gro-list` 在新 LRO 下的行为
+- [ ] 内核补丁栈整体能否打上还没验证（`902`~`904` 与其它 airoha 补丁没有重叠，风险低）。验证办法：把该分支推到 fork 后，用 workflow 的 `repo_branch` 指向它、`release` 选 `artifact` 跑一次
+- [ ] 真机通过后再更新 `upstream.lock`（`UPSTREAM_COMMIT`/`UPSTREAM_DATE`，必要时 `UBOOT_AIROHA_VERSION`）
+- [ ] 真机：HG5382A 的 `gsw_phy2~4` 我们写了 `interrupts`（依赖补丁 `131`），pbs05 没写——确认拔插网线时链路状态能及时更新
+- [ ] `airoha_en7581_npu` 固件：上游多了 `airoha-en7581-mt7996-npu-firmware`，只有带 MT7996 无线卡的板子才需要，ONT 暂不用
+- [ ] 可选：桥接模式 / IPTV / VLAN 的硬件转发需要 rchen14b 的 `nft_flow_offload` 桥接补丁与 PPE L2B 修正，本分支没有；路由 NAT 不受影响
