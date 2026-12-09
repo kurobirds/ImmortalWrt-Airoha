@@ -697,6 +697,9 @@ Handing out DHCP leases from 192.168.1.1</div>
     if(/initramfs-recovery\.itb$/.test(name))return{k:"恢复固件",h:"「试跑固件」页那一格；串口 TFTP 救砖也是它",r:4};
     if(/tcboot-to-ubi-uboot\.bin$/.test(name))return{k:"迁移镜像",h:"tcboot 不拆机迁移用的 U-Boot",r:5};
     return{k:"文件",h:"",r:9}}
+  // Release 名与资产名来自 GitHub API，拼进 innerHTML 前必须转义
+  function eh(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;")}
+  function safeUrl(u){return /^https:\/\//.test(u||"")?u:"#"}
   function render(){
     if(!cache){return}
     var rel=null;
@@ -705,8 +708,8 @@ Handing out DHCP leases from 192.168.1.1</div>
       if(!/目标分支：master-airoha\s*(?:\r?\n|$)/.test(r.body||""))continue;rel=r;break}
     if(!rel){box.innerHTML='<div class="err">还没有 '+model+' 的 ubi-auto 正式发布，请到 <a href="https://github.com/Loong1996/ImmortalWrt-Airoha/releases" target="_blank" rel="noopener">Releases</a> 找标题以 <code>'+model+'-ubi-auto</code> 开头的那次。</div>';return}
     var files=(rel.assets||[]).filter(function(a){return /^immortalwrt-/.test(a.name)&&!/\.manifest$/.test(a.name)}).sort(function(a,b){return role(a.name).r-role(b.name).r});
-    var h='<div class="row" style="background:var(--fill)"><span class="role">Release</span><span class="name">'+rel.name+'</span><a class="pb" href="'+rel.html_url+'" target="_blank" rel="noopener">打开 →</a></div>';
-    files.forEach(function(a){var r=role(a.name);h+='<a class="row" href="'+a.browser_download_url+'"><span class="role">'+r.k+'</span><span class="name">'+a.name+(r.h?'<span class="hint">'+r.h+'</span>':'')+'</span><span class="sz">'+fmt(a.size)+'</span></a>'});
+    var h='<div class="row" style="background:var(--fill)"><span class="role">Release</span><span class="name">'+eh(rel.name)+'</span><a class="pb" href="'+eh(safeUrl(rel.html_url))+'" target="_blank" rel="noopener">打开 →</a></div>';
+    files.forEach(function(a){var r=role(a.name);h+='<a class="row" href="'+eh(safeUrl(a.browser_download_url))+'"><span class="role">'+r.k+'</span><span class="name">'+eh(a.name)+(r.h?'<span class="hint">'+r.h+'</span>':'')+'</span><span class="sz">'+fmt(a.size)+'</span></a>'});
     box.innerHTML=h}
   Array.prototype.forEach.call(seg.querySelectorAll("button"),function(b){b.onclick=function(){Array.prototype.forEach.call(seg.querySelectorAll("button"),function(x){x.setAttribute("aria-pressed",x===b)});model=b.getAttribute("data-m");render()}});
   fetch(API,{headers:{"Accept":"application/vnd.github+json"}}).then(function(r){if(!r.ok)throw new Error(r.status);return r.json()}).then(function(l){cache=l;render()})

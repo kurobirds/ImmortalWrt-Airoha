@@ -42,7 +42,15 @@ need "$GITHUB_WORKSPACE/scripts/sync-models-table.py"
 python3 "$GITHUB_WORKSPACE/scripts/sync-models-table.py"
 
 GH="$RUNNER_TEMP/gh"
-REMOTE="https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"
+# 不把令牌写进 URL：URL 会落进 clone 出来的 .git/config 并出现在报错里。
+# 改用 http.extraheader，经环境变量（GIT_CONFIG_*）传给 git，不进 argv 也不落盘；
+# 这份 base64 不是 GitHub 自动识别的格式，所以手动加遮蔽。
+AUTH_B64=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+echo "::add-mask::$AUTH_B64"
+export GIT_CONFIG_COUNT=1
+export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $AUTH_B64"
+REMOTE="https://github.com/$GITHUB_REPOSITORY.git"
 if git clone --depth 1 --branch gh-pages "$REMOTE" "$GH"; then
   echo "已有 gh-pages 分支"
 else

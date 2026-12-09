@@ -72,7 +72,7 @@ jobs:
       env:
         DEBIAN_FRONTEND: noninteractive
       run: |
-        sudo bash -c 'bash <(curl -sL https://build-scripts.immortalwrt.org/init_build_environment.sh)'
+        sudo bash -c 'bash <(curl -fsSL --proto "=https" --tlsv1.2 https://build-scripts.immortalwrt.org/init_build_environment.sh)'
 
     - name: Clone Source Code(克隆源代码)
       run: |
@@ -83,15 +83,20 @@ jobs:
         echo "SRC_INFO=$(git show -s --format='%h %s')" >> $GITHUB_ENV
 
     - name: Generate Variables(生成变量)
+      env:
+        # 经 env 传入，不把 ${{ }} 直接展开进脚本，杜绝脚本注入
+        INPUT_DEVICE: ${{ inputs.device }}
+        INPUT_VARIANT: ${{ inputs.device_variant }}
       run: |
         # 与构建流程保持一致：机型决定子目标与配置文件，变体决定设备符号
-        case "${{ inputs.device }}" in
+        case "$INPUT_DEVICE" in
           xg-040g-mf) DEVICE_SUBTARGET=an7583; CONFIG_FILE=config/xg-040g-mf-master.config ;;
-          *)          DEVICE_SUBTARGET=an7581; CONFIG_FILE=config/xg-040g-md-master.config ;;
+          xg-040g-md) DEVICE_SUBTARGET=an7581; CONFIG_FILE=config/xg-040g-md-master.config ;;
+          *)          echo "::error::不支持的 device"; exit 1 ;;
         esac
-        case "${{ inputs.device_variant }}" in
-          stock)  DEVICE_SYMBOL=nokia_${{ inputs.device }} ;;
-          ubi)    DEVICE_SYMBOL=nokia_${{ inputs.device }}-ubi ;;
+        case "$INPUT_VARIANT" in
+          stock)  DEVICE_SYMBOL="nokia_${INPUT_DEVICE}" ;;
+          ubi)    DEVICE_SYMBOL="nokia_${INPUT_DEVICE}-ubi" ;;
           *)      echo "::error::不支持的 device_variant"; exit 1 ;;
         esac
         echo "DEVICE_SUBTARGET=$DEVICE_SUBTARGET" >> $GITHUB_ENV
