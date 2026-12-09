@@ -85,6 +85,9 @@ env:
   DEVICE_SUBTARGET: an7581
   CONFIG_FILE: config/xg-040g-md-master.config
   CACHE_TOOLCHAIN: true
+  # ccache 缓存包与内核的编译对象，重复编译（同一子目标的几个机型、连续两次发布）
+  # 能跳过大部分 gcc 调用。出问题时改成 false 即可回到原行为。
+  CCACHE_BUILD: true
   UPLOAD_BIN_DIR: false
   RELEASE_MODE: ${{ github.event.inputs.release || 'auto' }}
   TZ: Asia/Shanghai
@@ -127,7 +130,8 @@ jobs:
       env:
         DEBIAN_FRONTEND: noninteractive
       run: |
-        sudo bash -c 'bash <(curl -sL https://build-scripts.immortalwrt.org/init_build_environment.sh)'
+        # -f: do not execute an HTML error page as root; -S: show errors; https only
+        sudo bash -c 'bash <(curl -fsSL --proto "=https" --tlsv1.2 https://build-scripts.immortalwrt.org/init_build_environment.sh)'
         sudo -E apt -yqq install dos2unix
         sudo -E apt -yqq install libfuse-dev
         sudo -E apt -yqq autoremove --purge
@@ -149,6 +153,12 @@ jobs:
     - name: Clone Source Code(克隆源代码)
       run: |
         df -hT $GITHUB_WORKSPACE
+        # 分支名来自用户输入，会进 git 命令行与 GITHUB_ENV：只放行安全字符，
+        # 且不能以 - 开头（否则会被 git 当成选项）
+        case "$REPO_BRANCH" in
+          -*|*..*|*[!A-Za-z0-9._/-]*|'')
+            echo "::error::非法的源码分支名: $REPO_BRANCH"; exit 1 ;;
+        esac
         git clone "$REPO_URL" -b "$REPO_BRANCH" openwrt
         cd openwrt
         echo "OPENWRT_PATH=$PWD" >> $GITHUB_ENV
@@ -316,7 +326,7 @@ jobs:
               echo "- 附件 \`*-recovery.itb\` 为 initramfs 救援镜像"
               echo "- 自带网页救砖（Airoha Web U-Boot），按住 reset 上电、引导失败或引导菜单第 9 项进入"
               echo "- 硬件按 XG-040G-MD 描述（LAN1 为 2.5G，LAN2~4 为千兆），没有 USB"
-              echo "- 没有出厂 MAC，网口使用随机 MAC"
+              echo "- 出厂 MAC 取自 ubi 中的 \`factory\` 卷（原厂 \`reservearea\` 分区的原样拷贝，偏移 \`0x141024\`，12 个十六进制字符）：把备份写入该卷后重启即生效；卷缺失时使用首次开机生成并固化的随机 MAC"
               ;;
             fiberhome_hg5382a-ubi)
               echo "- OpenWrt U-Boot 布局：bl2 128K + ubi（并口 NAND，Winbond W29N02KV 256 MiB）"
@@ -324,7 +334,7 @@ jobs:
               echo "- 附件 \`*-recovery.itb\` 为 initramfs 救援镜像"
               echo "- 自带网页救砖（Airoha Web U-Boot），按住 reset 上电、引导失败或引导菜单第 9 项进入"
               echo "- LAN1 为 2.5G（GPY211），LAN2~4 为千兆；PON 光口未支持"
-              echo "- 没有出厂 MAC，网口使用随机 MAC"
+              echo "- 出厂 MAC 取自 ubi 中的 \`factory\` 卷（偏移 \`0x2000\`，由 pbs05/fiberhome-factory 从原厂备份生成的镜像）：写入该卷后重启即生效；卷缺失时使用首次开机生成并固化的随机 MAC"
               echo "- 闪存按 ECC4、每扇区 spare 28 读写，与 pbs05/uboot-an758x 的 BL2、U-Boot 相同：从 pbs05 迁移可以不重建 UBI"
               echo "- **从原厂迁移，首次进网页 U-Boot 必须勾「重建 UBI」**，连同固件与 FIP 一次写完：原厂是 ECC8 另一种码字，本 U-Boot 读不出（开机反复报 \`ECC error\`）"
               echo "- **装过本项目 ECC8 版本的机器，不能在旧版网页里「引导升级」**：旧 U-Boot 按 ECC8 写 fip，新 BL2 按 ECC4 读不出、起不来。要像首次迁移一样经串口传入新的 preloader 与 fip，再在新版网页里勾「重建 UBI」连同固件一起写（先备份 factory 卷）"
@@ -346,7 +356,7 @@ jobs:
         # workflow 本身也得是 main 上的那份：从开发分支触发时，Release 说明、
         # 配置文件都还没进主线，不能盖掉 Latest。
         OFFICIAL=false
-        [ "$REPO_BRANCH" = "master-airoha" ] && [ "${{ github.ref_name }}" = "main" ] && OFFICIAL=true
+        [ "$REPO_BRANCH" = "master-airoha" ] && [ "$GITHUB_REF_NAME" = "main" ] && OFFICIAL=true
         case "$RELEASE_MODE" in
           auto)       PUBLISH_RELEASE=$OFFICIAL; IS_PRERELEASE=false ;;
           prerelease) PUBLISH_RELEASE=true;      IS_PRERELEASE=true ;;
@@ -409,6 +419,9 @@ jobs:
         ./scripts/feeds install -a
 
         bash "$GITHUB_WORKSPACE/scripts/patch-ttyd.sh"
+        # 软件包页上传本地 APK：加「我信任此软件包」复选框，后端仅对
+        # `apk add /tmp/upload.apk` 认 --allow-untrusted（取代静默绕过）
+        python3 "$GITHUB_WORKSPACE/scripts/patch-package-manager.py"
 
     - name: Inject Author Info(写入作者信息)
       run: |
@@ -493,6 +506,10 @@ jobs:
         EOF
           echo "已为 dae 打开内核 BTF / BPF_EVENTS / XDP_SOCKETS"
         fi
+        if [ "$CCACHE_BUILD" = "true" ]; then
+          sed -i -E '/^(# )?CONFIG_CCACHE(=| is not set)/d' .config
+          echo 'CONFIG_CCACHE=y' >> .config
+        fi
         make defconfig
         grep -q "^CONFIG_TARGET_airoha_${DEVICE_SUBTARGET}_DEVICE_${DEVICE_SYMBOL}=y" .config \
           || { echo "::error::defconfig 后设备符号丢失，$DEVICE_SYMBOL 在该源码分支中可能不存在"; exit 1; }
@@ -557,7 +574,7 @@ jobs:
       # 从没发过版本，固定到提交；升级时看它的提交记录再换
       uses: HiGarfield/cachewrtbuild@3c396d6d42253c392a1c7c2ca996869c3d5b5853 # main 2026-05-02
       with:
-        ccache: false
+        ccache: ${{ env.CCACHE_BUILD == 'true' }}
         mixkey: ${{ env.SOURCE_REPO }}-${{ env.TOOLCHAIN_KEY }}
         prefix: ${{ env.OPENWRT_PATH }}
 
@@ -589,6 +606,11 @@ jobs:
             if tok.count("=") != 1 or tok.startswith("=") or tok.endswith("="):
                 sys.exit("::error::pkg_versions 输入应为 <包名>=<版本>，多个用空格分隔: %s" % tok)
             k, v = tok.split("=")
+            # 包名进 glob 与 make 目标，版本进 Makefile 与下载 URL：只放行安全字符，
+            # 防止 ../ 路径穿越、通配符与换行注入
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", k) or \
+               not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+~-]*", v):
+                sys.exit("::error::pkg_versions 含非法字符（包名/版本只允许字母数字与 . _ + - ~）: %s" % tok)
             if k in want and want[k][0] != v:
                 print("%-18s 输入覆盖文件设定（%s -> %s）" % (k, want[k][0], v))
             want[k] = (v, "本次指定")
@@ -664,12 +686,23 @@ jobs:
             f.write("PKG_VER_TARGETS=%s\n" % " ".join(targets))
         PY
 
+    - name: Cache DL Sources(缓存源码包)
+      # 源码 tarball 基本不变，没必要每次重新下载（golang / rust / 内核都很大）。
+      # 键只跟配置走；同一子目标的机型共用。命中不了精确键时退回同子目标最近一份，
+      # 缺的包由下一步 make download 补齐。
+      uses: actions/cache@v6
+      with:
+        path: ${{ env.OPENWRT_PATH }}/dl
+        key: dl-${{ env.DEVICE_SUBTARGET }}-${{ hashFiles('config/*.config', 'config/pkg-versions.txt') }}
+        restore-keys: |
+          dl-${{ env.DEVICE_SUBTARGET }}-
+
     - name: Download DL Package(下载DL软件包)
       run: |
         cd $OPENWRT_PATH
         make download -j8
-        find dl -size -1024c -exec ls -l {} \;
-        find dl -size -1024c -exec rm -f {} \;
+        # 残缺文件（通常是下载到一半的 HTML 错误页）：列出并删除，避免被缓存下来
+        find dl -type f -size -1024c -print -delete
 
     - name: Precompile Overridden Packages(先编被覆盖的包)
       if: env.PKG_VER_TARGETS != ''
@@ -701,7 +734,8 @@ jobs:
         echo -e "$(nproc) thread compile"
         # 失败时单线程带 V=s 接着编一次：偶发的并行竞争会就此编过，
         # 真错误会停在第一个出错的包上，并打出完整日志
-        make -j$(nproc) || make -j1 V=s
+        # 先并行重试一次（只重编失败的包，秒级），仍失败才退到单线程 V=s 看日志
+        make -j$(nproc) || make -j$(nproc) || make -j1 V=s
 
         # Export patched ttyd for the Nokia XG-040G-MD before Organize Files moves the APKs.
         if [ "$DEVICE" = "xg-040g-md" ]; then
@@ -1221,6 +1255,7 @@ jobs:
       if: steps.compile.outputs.status == 'success'
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        INPUT_DEVICE: ${{ inputs.device }}
       run: |
         # 索引取自本次编译用的源码树：只有它能反映这条分支实际编得出哪些包，
         # 自建的 luci-app-airoha-npu 之类官方 apk 索引里是没有的。
@@ -1236,7 +1271,7 @@ jobs:
           echo "::notice::非正式发布（分支 $REPO_BRANCH，发布方式 $RELEASE_MODE），跳过选包页更新"; exit 0
         fi
         # 索引按分支一份，不分机型。all 时几个 job 会互相覆盖，只让 MD 发布
-        if [ "${{ inputs.device }}" = "all" ] && [ "$DEVICE" != "xg-040g-md" ]; then
+        if [ "$INPUT_DEVICE" = "all" ] && [ "$DEVICE" != "xg-040g-md" ]; then
           echo "::notice::all 构建由 xg-040g-md 更新选包页，$DEVICE 跳过"; exit 0
         fi
         PAGES="$RUNNER_TEMP/pages"
