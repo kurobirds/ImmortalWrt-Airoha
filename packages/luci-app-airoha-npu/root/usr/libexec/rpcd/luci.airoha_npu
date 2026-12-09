@@ -522,6 +522,61 @@ get_frame_engine() {
 	printf '"cdm2":{"tx":%d,"rx_cpu":%d,"rx_hwf":%d,"rx_cpu_drop":%d,"rx_hwf_drop":%d}}' "$cdm2_tx" "$cdm2_rxcpu" "$cdm2_rxhwf" "$cdm2_rxcpud" "$cdm2_rxhwfd"
 }
 
+# Per-core CPU usage and temperatures. Usage is the delta between this call and
+# the previous one (the previous sample is kept in $CACHE_DIR/cpustat), so it
+# is not served from cached_call. Only shell builtins are used: no fork per core.
+# PROC_STAT / THERMAL_DIR can be overridden for testing.
+get_system() {
+	local stat="${PROC_STAT:-/proc/stat}" tdir="${THERMAL_DIR:-/sys/class/thermal}"
+	local prev="$CACHE_DIR/cpustat" new="$CACHE_DIR/cpustat.$$"
+	local name u n s i w q sq st rest total idle pn pt pi dt di pct
+	local cpu_total=0 cores="" temps="" z ttype traw sep=""
+
+	: > "$new"
+	while read -r name u n s i w q sq st rest; do
+		case "$name" in
+			cpu|cpu[0-9]*) ;;
+			*) continue ;;
+		esac
+		total=$(( ${u:-0} + ${n:-0} + ${s:-0} + ${i:-0} + ${w:-0} + ${q:-0} + ${sq:-0} + ${st:-0} ))
+		idle=$(( ${i:-0} + ${w:-0} ))
+		echo "$name $total $idle" >> "$new"
+
+		pt=0; pi=0
+		if [ -r "$prev" ]; then
+			while read -r pn dt di; do
+				[ "$pn" = "$name" ] && { pt="$dt"; pi="$di"; break; }
+			done < "$prev"
+		fi
+		dt=$(( total - pt )); di=$(( idle - pi ))
+		pct=0
+		[ "$pt" -gt 0 ] && [ "$dt" -gt 0 ] && pct=$(( (dt - di) * 100 / dt ))
+		[ "$pct" -lt 0 ] && pct=0
+		[ "$pct" -gt 100 ] && pct=100
+
+		if [ "$name" = "cpu" ]; then
+			cpu_total=$pct
+		else
+			cores="${cores}${cores:+,}$pct"
+		fi
+	done < "$stat"
+	mv -f "$new" "$prev" 2>/dev/null || rm -f "$new"
+
+	for z in "$tdir"/thermal_zone*; do
+		[ -d "$z" ] || continue
+		rd "$z/type" unknown; ttype="$REPLY"
+		rd "$z/temp" ""; traw="$REPLY"
+		case "$traw" in ''|*[!0-9-]*) continue ;; esac
+		# keep names JSON-safe, drop implausible readings
+		case "$ttype" in *[!A-Za-z0-9_.-]*) ttype="zone" ;; esac
+		[ "$traw" -gt -40000 ] && [ "$traw" -lt 150000 ] || continue
+		temps="${temps}${sep}{\"name\":\"${ttype}\",\"mc\":${traw}}"
+		sep=","
+	done
+
+	printf '{"cpu_total":%d,"cpu_cores":[%s],"temps":[%s]}' "$cpu_total" "$cores" "$temps"
+}
+
 get_vlan_offload() {
 	local val
 	rd /proc/sys/net/bridge/bridge-nf-filter-vlan-tagged 0
@@ -582,7 +637,7 @@ set_pppoe_offload() {
 
 case "$1" in
 	list)
-		echo '{"getStatus":{},"getPpeEntries":{},"getTokenInfo":{},"getFrameEngine":{},"setGovernor":{"governor":"str"},"setMaxFreq":{"freq":"int"},"setOverclock":{"freq_mhz":"int"},"getVlanOffload":{},"setVlanOffload":{"enabled":"int"},"getPPPoEOffload":{},"setPPPoEOffload":{"enabled":"int"}}'
+		echo '{"getStatus":{},"getPpeEntries":{},"getTokenInfo":{},"getFrameEngine":{},"getSystem":{},"setGovernor":{"governor":"str"},"setMaxFreq":{"freq":"int"},"setOverclock":{"freq_mhz":"int"},"getVlanOffload":{},"setVlanOffload":{"enabled":"int"},"getPPPoEOffload":{},"setPPPoEOffload":{"enabled":"int"}}'
 		;;
 	call)
 		case "$2" in
@@ -614,6 +669,9 @@ case "$1" in
 				;;
 			getFrameEngine)
 				cached_call fe 2 get_frame_engine
+				;;
+			getSystem)
+				get_system
 				;;
 			getVlanOffload)
 				get_vlan_offload

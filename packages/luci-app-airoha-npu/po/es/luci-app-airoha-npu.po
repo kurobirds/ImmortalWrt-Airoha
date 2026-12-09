@@ -174,3 +174,23 @@ msgstr "Tipo"
 #: feeds/luci/applications/luci-app-airoha-npu/htdocs/luci-static/resources/view/airoha_npu/status.js:421
 msgid "Unbound:"
 msgstr "Desatado:"
+
+#: feeds/luci/applications/luci-app-airoha-npu/htdocs/luci-static/resources/view/airoha_npu/status.js
+msgid "CPU Load & Temperature"
+msgstr "Carga de CPU y temperatura"
+
+#: feeds/luci/applications/luci-app-airoha-npu/htdocs/luci-static/resources/view/airoha_npu/status.js
+msgid "Total"
+msgstr "Total"
+
+#: feeds/luci/applications/luci-app-airoha-npu/htdocs/luci-static/resources/view/airoha_npu/status.js
+msgid "N/A"
+msgstr "N/D"
+
+#: feeds/luci/applications/luci-app-airoha-npu/htdocs/luci-static/resources/view/airoha_npu/status.js
+msgid "Showing %d of %d entries (list is capped to keep the router responsive)."
+msgstr "Mostrando %d de %d entradas (la lista está limitada para que el router responda con fluidez)."
+
+#: feeds/luci/applications/luci-app-airoha-npu/htdocs/luci-static/resources/view/airoha_npu/status.js
+msgid "%d entries"
+msgstr "%d entradas"

@@ -8,6 +8,9 @@ var callNpuStatus = rpc.declare({ object: 'luci.airoha_npu', method: 'getStatus'
 var callPpeEntries = rpc.declare({ object: 'luci.airoha_npu', method: 'getPpeEntries' });
 var callTokenInfo = rpc.declare({ object: 'luci.airoha_npu', method: 'getTokenInfo' });
 var callFrameEngine = rpc.declare({ object: 'luci.airoha_npu', method: 'getFrameEngine' });
+var callSystemRaw = rpc.declare({ object: 'luci.airoha_npu', method: 'getSystem' });
+/* Older backends do not have getSystem: never let it break the whole page. */
+function callSystem() { return callSystemRaw().catch(function() { return {}; }); }
 var callSetGovernor = rpc.declare({ object: 'luci.airoha_npu', method: 'setGovernor', params: ['governor'] });
 var callSetMaxFreq = rpc.declare({ object: 'luci.airoha_npu', method: 'setMaxFreq', params: ['freq'] });
 var callSetOverclock = rpc.declare({ object: 'luci.airoha_npu', method: 'setOverclock', params: ['freq_mhz'] });
@@ -92,6 +95,39 @@ function fmtK(n) {
 	if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
 	if (n >= 1e3) return (n / 1e3).toFixed(1) + 'K';
 	return n.toString();
+}
+
+/* Per-core CPU load and temperatures (usage = delta between two polls). */
+function usageColor(p) { return p > 85 ? '#f44336' : p > 60 ? '#ff9800' : '#4caf50'; }
+
+function renderBar(label, pct) {
+	pct = Math.max(0, Math.min(100, parseInt(pct, 10) || 0));
+	return E('div', { 'style': 'display:flex;align-items:center;gap:8px;margin:3px 0' }, [
+		E('span', { 'class': 'soc-label', 'style': 'width:46px' }, label),
+		E('div', { 'class': 'soc-bar-track', 'style': 'flex:1;height:10px' },
+			E('div', { 'style': 'width:' + pct + '%;height:100%;background:' + usageColor(pct) })),
+		E('span', { 'class': 'soc-text', 'style': 'width:38px;text-align:right;font-size:12px' }, pct + '%')
+	]);
+}
+
+function renderSystem(sys) {
+	var cores = Array.isArray(sys.cpu_cores) ? sys.cpu_cores : [];
+	var temps = Array.isArray(sys.temps) ? sys.temps : [];
+	var kids = [];
+
+	if (!cores.length && !temps.length)
+		return E('span', { 'class': 'soc-muted' }, _('N/A'));
+
+	kids.push(renderBar(_('Total'), sys.cpu_total));
+	cores.forEach(function(p, i) { kids.push(renderBar('CPU' + i, p)); });
+	temps.forEach(function(t) {
+		var c = (t.mc / 1000).toFixed(1);
+		kids.push(E('div', { 'style': 'margin-top:6px' }, [
+			E('span', { 'class': 'soc-label' }, '%h'.format(t.name) + ': '),
+			E('span', { 'class': 'soc-text' }, c + ' °C')
+		]));
+	});
+	return E('div', {}, kids);
 }
 
 function calcTotalMem(regions) {
@@ -443,12 +479,12 @@ function ppeNote(entries, ppe) {
 /* ── Main View ── */
 return view.extend({
 	load: function() {
-		return Promise.all([ callNpuStatus(), callPpeEntries(), callTokenInfo(), callFrameEngine(), callGetVlanOffload(), callGetPPPoEOffload() ]);
+		return Promise.all([ callNpuStatus(), callPpeEntries(), callTokenInfo(), callFrameEngine(), callGetVlanOffload(), callGetPPPoEOffload(), callSystem() ]);
 	},
 
 	render: function(data) {
 		injectCSS();
-		var st = data[0]||{}, ppe = data[1]||{}, ti = data[2]||{}, fe = data[3]||{}, vo = data[4]||{}, po = data[5]||{};
+		var st = data[0]||{}, ppe = data[1]||{}, ti = data[2]||{}, fe = data[3]||{}, vo = data[4]||{}, po = data[5]||{}, sys = data[6]||{};
 		var entries = Array.isArray(ppe.entries) ? ppe.entries : [];
 		var memR = Array.isArray(st.memory_regions) ? st.memory_regions : [];
 
@@ -465,6 +501,12 @@ return view.extend({
 					E('tr',{'class':'tr'},[ E('td',{'class':'td'},E('strong',{},_('Overclock'))), E('td',{'class':'td'}, renderOcControls()) ]),
 					E('tr',{'class':'tr'},[ E('td',{'class':'td'},E('strong',{},_('CPU Cores'))), E('td',{'class':'td'},(st.cpu_count||0).toString()) ])
 				])
+			]),
+
+			// CPU load per core and temperatures
+			E('div',{'class':'cbi-section'},[
+				E('h3',{},_('CPU Load & Temperature')),
+				E('div',{'id':'sys-container'}, renderSystem(sys))
 			]),
 
 			// NPU & Frame Engine (unified)
@@ -506,9 +548,9 @@ return view.extend({
 		poll.add(L.bind(function() {
 			// Do not make the router fork dozens of processes for a hidden tab
 			if (document.hidden) return Promise.resolve();
-			return Promise.all([ callNpuStatus(), callPpeEntries(), callTokenInfo(), callFrameEngine(), callGetVlanOffload(), callGetPPPoEOffload() ]).then(L.bind(function(d) {
+			return Promise.all([ callNpuStatus(), callPpeEntries(), callTokenInfo(), callFrameEngine(), callGetVlanOffload(), callGetPPPoEOffload(), callSystem() ]).then(L.bind(function(d) {
 				injectCSS();
-				var st=d[0]||{}, ppe=d[1]||{}, ti=d[2]||{}, fe=d[3]||{}, vo=d[4]||{}, po=d[5]||{};
+				var st=d[0]||{}, ppe=d[1]||{}, ti=d[2]||{}, fe=d[3]||{}, vo=d[4]||{}, po=d[5]||{}, sys=d[6]||{};
 				var entries = Array.isArray(ppe.entries)?ppe.entries:[];
 
 				updateFreqBar(st.cpu_hw_freq,st.cpu_min_freq,st.cpu_max_freq,st.pll_freq_mhz,st.cpu_governor);
@@ -519,6 +561,8 @@ return view.extend({
 
 				var se=document.getElementById('npu-status');
 				if(se){se.innerHTML='';var sp=document.createElement('span');sp.className=st.npu_loaded?'label-success':'label-danger';sp.textContent=st.npu_loaded?(_('Active')+(st.npu_device?' ('+st.npu_device+')':'')):_('Not Active');se.appendChild(sp);}
+
+				var sc=document.getElementById('sys-container'); if(sc){sc.innerHTML='';sc.appendChild(renderSystem(sys));}
 
 				var fc=document.getElementById('fe-container'); if(fc){fc.innerHTML='';fc.appendChild(renderFeDiagram(fe, ti, st));}
 
