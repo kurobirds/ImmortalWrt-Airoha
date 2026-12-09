@@ -432,6 +432,14 @@ function renderPPPoEOffloadSelect(enabled) {
 	]);
 }
 
+/* The backend caps the flow table it sends; "total" is the real entry count. */
+function ppeNote(entries, ppe) {
+	var shown = entries.length, total = (ppe && ppe.total != null) ? ppe.total : shown;
+	if (total > shown)
+		return _('Showing %d of %d entries (list is capped to keep the router responsive).').format(shown, total);
+	return _('%d entries').format(total);
+}
+
 /* ── Main View ── */
 return view.extend({
 	load: function() {
@@ -490,11 +498,14 @@ return view.extend({
 						E('th',{'class':'th'},_('Index')), E('th',{'class':'th'},_('State')), E('th',{'class':'th'},_('Type')),
 						E('th',{'class':'th'},_('Original Flow')), E('th',{'class':'th'},_('New Flow')), E('th',{'class':'th'},_('Ethernet'))
 					])
-				].concat(renderPpeRows(entries)))
+				].concat(renderPpeRows(entries))),
+				E('div',{'class':'soc-muted','id':'ppe-note','style':'margin-top:6px'}, ppeNote(entries, ppe))
 			])
 		]);
 
 		poll.add(L.bind(function() {
+			// Do not make the router fork dozens of processes for a hidden tab
+			if (document.hidden) return Promise.resolve();
 			return Promise.all([ callNpuStatus(), callPpeEntries(), callTokenInfo(), callFrameEngine(), callGetVlanOffload(), callGetPPPoEOffload() ]).then(L.bind(function(d) {
 				injectCSS();
 				var st=d[0]||{}, ppe=d[1]||{}, ti=d[2]||{}, fe=d[3]||{}, vo=d[4]||{}, po=d[5]||{};
@@ -513,6 +524,7 @@ return view.extend({
 
 				var tb=document.getElementById('ppe-entries-table');
 				if(tb){while(tb.rows.length>1)tb.deleteRow(1);renderPpeRows(entries).forEach(function(r){tb.appendChild(r);});}
+				var pn=document.getElementById('ppe-note'); if(pn) pn.textContent=ppeNote(entries, ppe);
 			},this));
 		},this), 5);
 
