@@ -1,0 +1,89 @@
+#!/bin/sh
+# piece_of_cake + Airoha AN7581 tuning (GRO fraglist off, per-CPU IFB XPS).
+#
+# Without this the AN7581 shapes badly on PPPoE: GRO fraglist builds
+# fragment-list skbs that the shaper path handles slowly, and the IFB device
+# sends everything from one TX queue / CPU.
+
+. "${SQM_LIB_DIR}/piece_of_cake.qos"
+
+# Fallback when netifd cannot tell us the physical port under the PPPoE device.
+airoha_static_phy() {
+	case "$1" in
+		pppoe-wan)  echo lan4 ;;
+		pppoe-wan2) echo lan3 ;;
+	esac
+}
+
+# Print the physical device below the l3 device $1 (pppoe-wan -> lan4).
+airoha_phy_of() {
+	local l3="$1" dump phy
+
+	# $1 ends up inside a jsonfilter expression: allow device-name characters only.
+	case "$l3" in
+		''|*[!A-Za-z0-9._-]*) return 1 ;;
+	esac
+
+	dump=$(ubus call network.interface dump 2>/dev/null)
+	[ -n "$dump" ] && phy=$(jsonfilter -s "$dump" \
+		-e "@.interface[@.l3_device='$l3'].device" 2>/dev/null | head -n 1)
+	[ -n "$phy" ] || phy=$(airoha_static_phy "$l3")
+	[ -n "$phy" ] && echo "$phy"
+}
+
+airoha_disable_gro_list() {
+	local dev
+
+	command -v ethtool >/dev/null 2>&1 || {
+		sqm_warn "ethtool not found, skipping GRO fraglist optimization"
+		return 0
+	}
+	for dev in "$@"; do
+		[ -d "/sys/class/net/$dev" ] || continue
+		ethtool -K "$dev" rx-gro-list off >/dev/null 2>&1 ||
+			sqm_warn "GRO fraglist optimization failed on $dev"
+	done
+}
+
+# Spread the IFB TX queues over all CPUs: CPU c uses queue (c % nqueues).
+# XPS wants a hex CPU bitmask.
+airoha_set_xps() {
+	local qdir="/sys/class/net/$1/queues" ncpu nq q c mask i=0
+
+	ncpu=$(grep -c '^processor' /proc/cpuinfo 2>/dev/null)
+	[ "${ncpu:-0}" -ge 2 ] || return 0
+
+	for q in "$qdir"/tx-*; do
+		[ -f "$q/xps_cpus" ] && i=$((i + 1))
+	done
+	nq=$i
+	# A single queue cannot be spread; do not pin it to one CPU.
+	[ "$nq" -ge 2 ] || return 0
+
+	q=0
+	while [ "$q" -lt "$nq" ]; do
+		mask=0
+		c=$q
+		while [ "$c" -lt "$ncpu" ]; do
+			mask=$((mask | (1 << c)))
+			c=$((c + nq))
+		done
+		printf '%x' "$mask" > "$qdir/tx-$q/xps_cpus" 2>/dev/null ||
+			sqm_warn "XPS configuration failed on $1 tx-$q"
+		q=$((q + 1))
+	done
+	sqm_log "XPS configured for $1 ($nq queues, $ncpu CPUs)"
+}
+
+sqm_start() {
+	local phy
+
+	sqm_start_default || return 1
+
+	# Tuning is best-effort: never fail the shaper because of it.
+	phy=$(airoha_phy_of "$IFACE")
+	airoha_disable_gro_list ${phy:+"$phy"} "$IFACE" "$DEV"
+	airoha_set_xps "$DEV"
+
+	return 0
+}
