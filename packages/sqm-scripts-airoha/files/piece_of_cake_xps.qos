@@ -75,10 +75,24 @@ airoha_set_xps() {
 	sqm_log "XPS configured for $1 ($nq queues, $ncpu CPUs)"
 }
 
+# Flows that the PPE (hardware flow offload) has bound never reach the CPU, so
+# no qdisc - including SQM - ever sees them. ImmortalWrt's firewall4 ships with
+# flow_offloading and flow_offloading_hw enabled, so tell the user instead of
+# letting the shaper silently do nothing for most traffic. Software flow
+# offload is fine: SQM's ingress hook runs before the flowtable hook.
+airoha_warn_hw_offload() {
+	command -v uci >/dev/null 2>&1 || return 0
+	[ "$(uci -q get firewall.@defaults[0].flow_offloading)" = "1" ] || return 0
+	[ "$(uci -q get firewall.@defaults[0].flow_offloading_hw)" = "1" ] || return 0
+	sqm_warn "Hardware flow offloading is enabled: flows bound in the PPE bypass the CPU and are NOT shaped by SQM. Turn off 'Hardware flow offloading' (LuCI: Network > Firewall > Routing/NAT Offloading) to shape all traffic."
+}
+
 sqm_start() {
 	local phy
 
 	sqm_start_default || return 1
+
+	airoha_warn_hw_offload
 
 	# Tuning is best-effort: never fail the shaper because of it.
 	phy=$(airoha_phy_of "$IFACE")

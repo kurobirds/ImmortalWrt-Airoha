@@ -53,6 +53,17 @@ PPPoE 设备与 IFB 关闭 `rx-gro-list`（GRO fraglist），并把 IFB 的各�
 装好后在 LuCI「网络 → SQM QoS → 队列规则 → 队列设置脚本」里选 `piece_of_cake_xps.qos`。
 调优是尽力而为：失败只记 warning，不会让整形器起不来。
 
+### SQM 与硬件流量分载
+
+ImmortalWrt 的 firewall4 默认同时打开 `flow_offloading` 和 `flow_offloading_hw`。被 PPE 接管的流**完全不经过 CPU**，也就不经过任何 qdisc，SQM 对它们不起作用。想让 SQM 管住全部流量，就在「网络 → 防火墙 → 路由/NAT 分载」里关掉**硬件**流量分载（软件分载没关系：SQM 的入口钩子先于 flowtable 钩子执行）。脚本启动时若发现硬件分载开着，会在系统日志里记一条 warning。
+
+另外两条社区实测，供排障参考：
+
+- `tc … htb offload` 在 `eth0` 上会被接受，但下行并不生效（[pbs05/ponwrt#142](https://github.com/pbs05/ponwrt/issues/142)），SQM 继续用软件整形。
+- 开着硬件分载时，HG5382A 等机型的 LAN2/LAN3 对外只有 250~300 Mbit/s，LAN1/LAN4 正常，关掉硬件分载即恢复（[pbs05/ponwrt#137](https://github.com/pbs05/ponwrt/issues/137)、恩山 thread-8492416）。
+
+多核小提示：「网络 → 接口 → 全局网络选项」里的 Packet Steering 能把收发处理摊到不同核上，4 核机器上做 SQM 通常有益，但没有放之四海皆准的取值，请自己测速对比。AN7581 没有 AES 指令（`/proc/crypto` 只有 `aes-generic`），代理协议优先选 chacha20-poly1305。
+
 ## 软件包页上传 APK 的信任开关
 
 `scripts/patch-package-manager.py` 在 feeds 装好后改 `luci-app-package-manager`：上传确认框里多一个
